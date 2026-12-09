@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - name: Check out repository
@@ -19,8 +19,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Select latest Xcode 26 (iOS 26 SDK for native Liquid Glass)
+        shell: bash
+        run: |
+          LATEST_XCODE=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$LATEST_XCODE" ]; then
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks | grep iphoneos
 
       - name: Run YDashCore protocol & BLE unit tests
         run: swift test
