@@ -172,14 +172,16 @@ public enum YDLProtocol {
     }
 
     public static func readBE16(_ data: Data, at offset: Int) -> UInt16 {
-        (UInt16(data[offset]) << 8) | UInt16(data[offset + 1])
+        let base = data.startIndex + offset
+        return (UInt16(data[base]) << 8) | UInt16(data[base + 1])
     }
 
     public static func readBE32(_ data: Data, at offset: Int) -> UInt32 {
-        (UInt32(data[offset]) << 24)
-            | (UInt32(data[offset + 1]) << 16)
-            | (UInt32(data[offset + 2]) << 8)
-            | UInt32(data[offset + 3])
+        let base = data.startIndex + offset
+        return (UInt32(data[base]) << 24)
+            | (UInt32(data[base + 1]) << 16)
+            | (UInt32(data[base + 2]) << 8)
+            | UInt32(data[base + 3])
     }
 }
 
@@ -205,12 +207,12 @@ public struct YDLResponseFrame: Equatable, Sendable {
 
 /// Incremental stream parser for inbound "YDL ... KJ" TCP frames.
 public struct YDLFrameDecoder: Sendable {
-    private var buffer = Data()
+    private var buffer: [UInt8] = []
 
     public init() {}
 
     public mutating func append(_ chunk: Data) -> [YDLResponseFrame] {
-        buffer.append(chunk)
+        buffer.append(contentsOf: chunk)
         var frames: [YDLResponseFrame] = []
 
         while true {
@@ -228,7 +230,12 @@ public struct YDLFrameDecoder: Sendable {
             guard buffer.count >= 15 else { break }
 
             let cmd = buffer[7]
-            let payloadLen = Int(YDLProtocol.readBE32(buffer, at: 8))
+            let payloadLen = Int(
+                (UInt32(buffer[8]) << 24)
+                | (UInt32(buffer[9]) << 16)
+                | (UInt32(buffer[10]) << 8)
+                | UInt32(buffer[11])
+            )
             if payloadLen < 0 || payloadLen > 2 * 1024 * 1024 {
                 // Corrupt header; skip 'Y' and resync
                 buffer.removeFirst(1)
