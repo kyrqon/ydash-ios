@@ -1,11 +1,13 @@
 import SwiftUI
 import ReplayKit
 import PhotosUI
+import UniformTypeIdentifiers
 
 struct CastView: View {
     @EnvironmentObject private var cast: CastCoordinator
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var showsCustomDashboard = false
+    @State private var showsVideoImporter = false
 
     private var broadcastExtensionBundleID: String {
         let base = Bundle.main.bundleIdentifier ?? "com.ydash.app"
@@ -38,6 +40,21 @@ struct CastView: View {
             .sheet(isPresented: $showsCustomDashboard) {
                 CustomDashboardView()
                     .environmentObject(cast)
+            }
+            .fileImporter(
+                isPresented: $showsVideoImporter,
+                allowedContentTypes: [.movie, .mpeg4Movie, .quickTimeMovie],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result, let url = urls.first {
+                    let didAccess = url.startAccessingSecurityScopedResource()
+                    let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("ydash_cast_video.\(url.pathExtension)")
+                    try? FileManager.default.removeItem(at: tempURL)
+                    if (try? FileManager.default.copyItem(at: url, to: tempURL)) != nil {
+                        cast.startVideoCast(url: tempURL)
+                    }
+                    if didAccess { url.stopAccessingSecurityScopedResource() }
+                }
             }
             .onChange(of: selectedPhotoItem) { newItem in
                 guard let newItem else { return }
@@ -112,18 +129,40 @@ struct CastView: View {
             Button {
                 showsCustomDashboard = true
             } label: {
-                Label("自定义数字仪表（GPS 车速 / 时钟 / 电量）", systemImage: "speedometer")
+                Label("自定义数字仪表（19 项数据 / 模板 / 编辑器）", systemImage: "speedometer")
+            }
+
+            HStack {
+                Button {
+                    cast.startCameraCast(front: false)
+                } label: {
+                    Label("手机相机投屏", systemImage: "camera")
+                }
+                Spacer()
+                if cast.cameraManager.isRunning {
+                    Button("切换镜头") {
+                        cast.cameraManager.switchCamera()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
             }
 
             PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                 Label("投屏本地图片", systemImage: "photo")
             }
 
+            Button {
+                showsVideoImporter = true
+            } label: {
+                Label("投屏本地视频（循环播放）", systemImage: "film")
+            }
+
             if cast.isLocalCasting {
                 Button(role: .destructive) {
                     cast.stopLocalCastSession()
                 } label: {
-                    Label("停止本地图片/仪表投屏", systemImage: "stop.circle.fill")
+                    Label("停止当前投屏", systemImage: "stop.circle.fill")
                 }
             }
         } header: {

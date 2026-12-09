@@ -1,12 +1,15 @@
 import SwiftUI
 import PhotosUI
+import UniformTypeIdentifiers
 
 struct WallpaperView: View {
     @EnvironmentObject private var cast: CastCoordinator
+    @StateObject private var history = WallpaperHistoryStore.shared
     @State private var selectedItem: PhotosPickerItem?
     @State private var selectedImage: UIImage?
     @State private var preset: YDLCanvasPreset = .inch5
     @State private var fillMode: YDLFillMode = .aspectFill
+    @State private var showsSkinImporter = false
 
     var body: some View {
         NavigationStack {
@@ -89,8 +92,64 @@ struct WallpaperView: View {
                         }
                     }
                 }
+
+                Section("5 寸成品皮肤包（800×480，≥300KB）") {
+                    Button {
+                        showsSkinImporter = true
+                    } label: {
+                        Label("导入 .bin / .skin 成品皮肤包并推送", systemImage: "paintpalette")
+                    }
+                    .disabled(cast.isUploadingWallpaper)
+                }
+
+                if !history.items.isEmpty {
+                    Section("历史壁纸（最近 10 条，点一下重推）") {
+                        ForEach(history.items) { item in
+                            Button {
+                                if let data = history.loadData(for: item) {
+                                    cast.pushRawWallpaperData(data, presetLabel: item.presetLabel)
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    if let thumb = history.loadThumbnail(for: item) {
+                                        Image(uiImage: thumb)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 64, height: 38)
+                                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.presetLabel)
+                                            .font(.subheadline.weight(.medium))
+                                        Text("\(item.byteCount / 1024) KB")
+                                            .font(.caption.monospaced())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "arrow.up.circle")
+                                        .foregroundStyle(.blue)
+                                }
+                            }
+                            .disabled(cast.isUploadingWallpaper)
+                        }
+                        .onDelete { offsets in
+                            for idx in offsets {
+                                history.delete(history.items[idx])
+                            }
+                        }
+                    }
+                }
             }
-            .navigationTitle("固定壁纸")
+            .navigationTitle("壁纸与皮肤")
+            .fileImporter(
+                isPresented: $showsSkinImporter,
+                allowedContentTypes: [.data],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result, let url = urls.first {
+                    cast.pushSkinPack(url: url)
+                }
+            }
             .onChange(of: selectedItem) { newItem in
                 guard let newItem else { return }
                 Task {

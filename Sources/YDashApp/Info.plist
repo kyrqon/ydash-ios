@@ -42,7 +42,11 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>YDash 自定义仪表盘需要使用定位权限来实时获取骑行 GPS 车速。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>YDash 需要访问相册以选择用于车机投屏和壁纸推送的图片。</string>
+	<string>YDash 需要访问相册以选择用于车机投屏和壁纸推送的图片与视频。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>YDash 需要使用相机以支持手机摄像头实时投屏到雅迪车机仪表。</string>
+	<key>NSMotionUsageDescription</key>
+	<string>YDash 自定义仪表需要使用加速度计以检测骑行急刹与急加速事件。</string>
 	<key>YDSourceRevision</key>
 	<string>$(YD_SOURCE_REVISION)</string>
 </dict>

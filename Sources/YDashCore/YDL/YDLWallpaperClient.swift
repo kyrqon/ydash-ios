@@ -47,6 +47,44 @@ public final class YDLWallpaperClient {
         imageData: Data,
         onProgress: @escaping @Sendable (Double, String) -> Void
     ) async throws -> YDLCanvasInfo? {
+        try await uploadPayload(
+            host: host,
+            bindWiFiOnly: bindWiFiOnly,
+            initPayload: YDLProtocol.wallpaperInitPayload,
+            label: "壁纸",
+            payloadData: imageData,
+            onProgress: onProgress
+        )
+    }
+
+    /// Uploads a 5-inch 800x480 compiled skin pack (>= 300 KB) over TCP 8880 using skinInitPayload.
+    public func uploadSkinPack(
+        host: String = YDLProtocol.defaultHost,
+        bindWiFiOnly: Bool = true,
+        packData: Data,
+        onProgress: @escaping @Sendable (Double, String) -> Void
+    ) async throws -> YDLCanvasInfo? {
+        guard packData.count >= 300 * 1024 else {
+            throw UploadError.rejected("皮肤包不足 300KB，已拒绝推送以避免半成品损坏主题")
+        }
+        return try await uploadPayload(
+            host: host,
+            bindWiFiOnly: bindWiFiOnly,
+            initPayload: YDLProtocol.skinInitPayload,
+            label: "皮肤包",
+            payloadData: packData,
+            onProgress: onProgress
+        )
+    }
+
+    private func uploadPayload(
+        host: String,
+        bindWiFiOnly: Bool,
+        initPayload: Data,
+        label: String,
+        payloadData: Data,
+        onProgress: @escaping @Sendable (Double, String) -> Void
+    ) async throws -> YDLCanvasInfo? {
         try await withCheckedThrowingContinuation { continuation in
             queue.async { [weak self] in
                 guard let self else {
@@ -84,7 +122,9 @@ public final class YDLWallpaperClient {
                         self.startReceiveLoopLocked(conn: conn)
                         self.runUploadStateMachineLocked(
                             conn: conn,
-                            imageData: imageData,
+                            initPayload: initPayload,
+                            label: label,
+                            imageData: payloadData,
                             onProgress: onProgress,
                             completion: { result in
                                 self.connection?.cancel()
@@ -109,12 +149,14 @@ public final class YDLWallpaperClient {
 
     private func runUploadStateMachineLocked(
         conn: NWConnection,
+        initPayload: Data,
+        label: String,
         imageData: Data,
         onProgress: @escaping @Sendable (Double, String) -> Void,
         completion: @escaping (Result<YDLCanvasInfo?, Error>) -> Void
     ) {
-        onProgress(0.08, "发送 0x10 壁纸协商...")
-        let initFrame = YDLProtocol.packFrame(command: YDLProtocol.cmdStartSession, payload: YDLProtocol.wallpaperInitPayload)
+        onProgress(0.08, "发送 0x10 \(label)协商...")
+        let initFrame = YDLProtocol.packFrame(command: YDLProtocol.cmdStartSession, payload: initPayload)
 
         sendLocked(initFrame, over: conn) { [weak self] err in
             guard let self else { return }

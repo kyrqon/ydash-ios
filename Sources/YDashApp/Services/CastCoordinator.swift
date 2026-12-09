@@ -35,6 +35,8 @@ final class CastCoordinator: ObservableObject {
     private let streamClient = YDLStreamClient()
     private let wallpaperClient = YDLWallpaperClient()
     private let encoder = YDLFrameEncoder()
+    let cameraManager = CameraCastManager()
+    let videoManager = VideoCastManager()
     private var telemetryTimer: Timer?
     private var staticImageTimer: Timer?
 
@@ -113,9 +115,53 @@ final class CastCoordinator: ObservableObject {
     func stopLocalCastSession() {
         staticImageTimer?.invalidate()
         staticImageTimer = nil
+        cameraManager.stop()
+        videoManager.stop()
         streamClient.disconnect()
         isLocalCasting = false
         localCastStatus = "未连接"
+    }
+
+    /// Sends a single CVPixelBuffer frame (used by Camera or Video cast).
+    func pushLocalPixelBuffer(_ pixelBuffer: CVPixelBuffer) {
+        guard isLocalCasting else { return }
+        let size = resolvedLocalSize()
+        guard let jpeg = encoder.encodePixelBuffer(
+            pixelBuffer,
+            targetWidth: size.width,
+            targetHeight: size.height,
+            fillMode: settings.fillMode,
+            rotation: settings.rotation,
+            quality: settings.jpegQuality
+        ) else {
+            return
+        }
+        if streamClient.sendJPEGFrame(jpeg) {
+            localSentFrames += 1
+        }
+    }
+
+    func startCameraCast(front: Bool = false) {
+        startLocalCastSession()
+        cameraManager.targetFPS = settings.targetFPS
+        cameraManager.onPixelBuffer = { [weak self] pb in
+            Task { @MainActor in
+                self?.pushLocalPixelBuffer(pb)
+            }
+        }
+        cameraManager.start(front: front)
+        appendLog("开始手机相机投屏（\(front ? "前置" : "后置")）")
+    }
+
+    func startVideoCast(url: URL) {
+        startLocalCastSession()
+        videoManager.onPixelBuffer = { [weak self] pb in
+            Task { @MainActor in
+                self?.pushLocalPixelBuffer(pb)
+            }
+        }
+        videoManager.start(url: url, targetFPS: settings.targetFPS)
+        appendLog("开始本地视频循环投屏：\(url.lastPathComponent)")
     }
 
     /// Sends a single CGImage frame (used by Custom Dashboard timer or Static Image cast).
@@ -195,11 +241,76 @@ final class CastCoordinator: ObservableObject {
                     }
                 }
                 self.isUploadingWallpaper = false
+                WallpaperHistoryStore.shared.record(jpegData: jpegData, preset: preset)
                 self.appendLog("壁纸推送成功并已生效（\(jpegData.count) 字节）")
             } catch {
                 self.isUploadingWallpaper = false
                 self.wallpaperStatusText = error.localizedDescription
                 self.appendLog("壁纸推送失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    func pushRawWallpaperData(_ jpegData: Data, presetLabel: String) {
+        guard !isUploadingWallpaper else { return }
+        isUploadingWallpaper = true
+        wallpaperProgress = 0.05
+        wallpaperStatusText = "正在重推历史壁纸（\(presetLabel)）..."
+        let host = settings.host
+        let bindWifi = settings.bindWiFiOnly
+        Task {
+            do {
+                _ = try await wallpaperClient.uploadWallpaper(
+                    host: host,
+                    bindWiFiOnly: bindWifi,
+                    imageData: jpegData
+                ) { progress, status in
+                    Task { @MainActor in
+                        self.wallpaperProgress = progress
+                        self.wallpaperStatusText = status
+                    }
+                }
+                self.isUploadingWallpaper = false
+                self.appendLog("历史壁纸重推成功（\(jpegData.count) 字节）")
+            } catch {
+                self.isUploadingWallpaper = false
+                self.wallpaperStatusText = error.localizedDescription
+                self.appendLog("历史壁纸重推失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    func pushSkinPack(url: URL) {
+        guard !isUploadingWallpaper else { return }
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+        guard let packData = try? Data(contentsOf: url) else {
+            wallpaperStatusText = "无法读取皮肤包文件"
+            return
+        }
+        isUploadingWallpaper = true
+        wallpaperProgress = 0.05
+        wallpaperStatusText = "正在推送 5 寸皮肤包（\(packData.count / 1024) KB）..."
+        let host = settings.host
+        let bindWifi = settings.bindWiFiOnly
+        Task {
+            do {
+                _ = try await wallpaperClient.uploadSkinPack(
+                    host: host,
+                    bindWiFiOnly: bindWifi,
+                    packData: packData
+                ) { progress, status in
+                    Task { @MainActor in
+                        self.wallpaperProgress = progress
+                        self.wallpaperStatusText = status
+                    }
+                }
+                self.isUploadingWallpaper = false
+                self.appendLog("5 寸皮肤包推送成功（\(packData.count / 1024) KB）")
+            } catch {
+                self.isUploadingWallpaper = false
+                self.wallpaperStatusText = error.localizedDescription
+                self.appendLog("5 寸皮肤包推送失败：\(error.localizedDescription)")
             }
         }
     }
