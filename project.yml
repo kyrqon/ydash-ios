@@ -2,7 +2,7 @@ name: YDash
 options:
   bundleIdPrefix: com.ydash
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "17.0"
   xcodeVersion: "16.0"
   developmentLanguage: zh-Hans
 
@@ -19,7 +19,7 @@ targets:
   YDash:
     type: application
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "17.0"
     sources:
       - path: Sources/YDashCore
       - path: Sources/YDashApp
@@ -45,7 +45,7 @@ targets:
   YDashBroadcast:
     type: app-extension
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "17.0"
     sources:
       - path: Sources/YDashCore/YDL
       - path: Sources/YDashBroadcast
