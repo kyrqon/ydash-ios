@@ -26,15 +26,12 @@ targets:
         excludes:
           - Info.plist
           - YDash.entitlements
-    info:
-      path: Sources/YDashApp/Info.plist
-    entitlements:
-      path: Sources/YDashApp/YDash.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ydash.app
         PRODUCT_NAME: YDash
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Sources/YDashApp/Info.plist
         CODE_SIGN_ENTITLEMENTS: Sources/YDashApp/YDash.entitlements
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
@@ -52,14 +49,11 @@ targets:
         excludes:
           - Info.plist
           - YDashBroadcast.entitlements
-    info:
-      path: Sources/YDashBroadcast/Info.plist
-    entitlements:
-      path: Sources/YDashBroadcast/YDashBroadcast.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ydash.app.broadcast
         PRODUCT_NAME: YDashBroadcast
+        GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Sources/YDashBroadcast/Info.plist
         CODE_SIGN_ENTITLEMENTS: Sources/YDashBroadcast/YDashBroadcast.entitlements
         SKIP_INSTALL: YES

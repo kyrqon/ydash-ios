@@ -74,9 +74,31 @@ jobs:
           executable = info["CFBundleExecutable"]
           subprocess.run(["xcrun", "lipo", str(app / executable), "-verify_arch", "arm64"], check=True)
 
+          # Verify main app privacy & network usage descriptions are preserved
+          required_app_keys = [
+              "NSBluetoothAlwaysUsageDescription",
+              "NSLocalNetworkUsageDescription",
+              "NSLocationWhenInUseUsageDescription",
+              "NSPhotoLibraryUsageDescription",
+              "NSCameraUsageDescription",
+              "NSMotionUsageDescription",
+          ]
+          missing_app_keys = [k for k in required_app_keys if not info.get(k)]
+          if missing_app_keys:
+              raise SystemExit(f"Main app Info.plist missing required keys: {missing_app_keys}")
+
           ext = app / "PlugIns" / "YDashBroadcast.appex"
           if not ext.is_dir():
               raise SystemExit(f"ReplayKit Broadcast Extension not embedded: {ext}")
+
+          with (ext / "Info.plist").open("rb") as ext_source:
+              ext_info = plistlib.load(ext_source)
+          ns_ext = ext_info.get("NSExtension") or {}
+          if ns_ext.get("NSExtensionPointIdentifier") != "com.apple.broadcast-services-upload":
+              raise SystemExit(f"Extension Info.plist missing/invalid NSExtension: {ns_ext}")
+          if not ns_ext.get("NSExtensionPrincipalClass"):
+              raise SystemExit("Extension Info.plist missing NSExtensionPrincipalClass")
+          print("Verified main app permissions & Broadcast Extension NSExtension OK")
 
           staging = Path("build/ipa-stage")
           payload = staging / "Payload"
