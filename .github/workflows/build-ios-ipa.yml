@@ -1,0 +1,115 @@
+name: Build YDash iOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Run YDashCore protocol & BLE unit tests
+        run: swift test
+
+      - name: Install XcodeGen and generate YDash.xcodeproj
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build unsigned iPhone application (YDash + YDashBroadcast)
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project YDash.xcodeproj \
+            -scheme YDash \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            YD_SOURCE_REVISION="${GITHUB_SHA}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Validate and package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import plistlib
+          import shutil
+          import subprocess
+          import zipfile
+
+          app = Path("build/DerivedData/Build/Products/Release-iphoneos/YDash.app")
+          if not app.is_dir():
+              raise SystemExit(f"iPhone application not found: {app}")
+          with (app / "Info.plist").open("rb") as source:
+              info = plistlib.load(source)
+          if info.get("DTPlatformName") != "iphoneos":
+              raise SystemExit("Refusing to package a non-iphoneos build")
+
+          executable = info["CFBundleExecutable"]
+          subprocess.run(["xcrun", "lipo", str(app / executable), "-verify_arch", "arm64"], check=True)
+
+          ext = app / "PlugIns" / "YDashBroadcast.appex"
+          if not ext.is_dir():
+              raise SystemExit(f"ReplayKit Broadcast Extension not embedded: {ext}")
+
+          staging = Path("build/ipa-stage")
+          payload = staging / "Payload"
+          payload.mkdir(parents=True, exist_ok=True)
+          shutil.copytree(app, payload / app.name, symlinks=True)
+
+          output_dir = Path("build/ipa-output")
+          output_dir.mkdir(parents=True, exist_ok=True)
+          ipa = (output_dir / "YDash-ios-unsigned.ipa").resolve()
+          subprocess.run(
+              ["/usr/bin/ditto", "-c", "-k", "--keepParent", "Payload", str(ipa)],
+              cwd=staging,
+              check=True,
+          )
+
+          with zipfile.ZipFile(ipa) as archive:
+              assert f"Payload/{app.name}/Info.plist" in archive.namelist()
+              assert f"Payload/{app.name}/PlugIns/YDashBroadcast.appex/Info.plist" in archive.namelist()
+              assert archive.testzip() is None
+
+          digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
+          ipa.with_suffix(".ipa.sha256").write_text(f"{digest}  {ipa.name}\n", encoding="utf-8")
+          print(f"Packaged: {ipa.name}")
+          print(f"Bundle ID: {info['CFBundleIdentifier']}")
+          print(f"SHA-256: {digest}")
+          PY
+
+      - name: Upload unsigned iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: YDash-ios-unsigned-ipa
+          path: |
+            build/ipa-output/YDash-ios-unsigned.ipa
+            build/ipa-output/YDash-ios-unsigned.ipa.sha256
+          if-no-files-found: error
+          retention-days: 14
